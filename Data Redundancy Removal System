@@ -1,1 +1,180 @@
+import sqlite3
+import re
+from difflib import SequenceMatcher
+
+# Connect to the database
+connection = sqlite3.connect("customer_database.db")
+cursor = connection.cursor()
+
+# Create customer table
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS customers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    phone TEXT NOT NULL UNIQUE
+)
+""")
+
+connection.commit()
+
+
+# Validate customer information
+def validate_data(name, email, phone):
+
+    if not name.strip():
+        return False, "Name cannot be empty."
+
+    email_pattern = r"^[\w.-]+@[\w.-]+\.[A-Za-z]{2,}$"
+
+    if not re.match(email_pattern, email):
+        return False, "Invalid email address."
+
+    if not phone.isdigit() or not (10 <= len(phone) <= 15):
+        return False, "Phone must contain 10 to 15 digits."
+
+    return True, "Data is valid."
+
+
+# Check existing data
+def check_duplicate(name, email, phone):
+
+    cursor.execute("""
+    SELECT name, email, phone
+    FROM customers
+    WHERE LOWER(email) = LOWER(?)
+       OR phone = ?
+    """, (email, phone))
+
+    existing_records = cursor.fetchall()
+
+    if existing_records:
+        return "REDUNDANT", existing_records
+
+    # Check for similar names
+    cursor.execute("SELECT name, email, phone FROM customers")
+    all_records = cursor.fetchall()
+
+    for record in all_records:
+        old_name = record[0]
+
+        similarity = SequenceMatcher(
+            None,
+            name.lower().strip(),
+            old_name.lower().strip()
+        ).ratio()
+
+        if similarity >= 0.85:
+            return "FALSE POSITIVE", record
+
+    return "UNIQUE", None
+
+
+# Add customer data
+def add_customer():
+
+    print("\n===== ADD NEW CUSTOMER =====")
+
+    name = input("Enter customer name: ").strip()
+    email = input("Enter email address: ").strip()
+    phone = input("Enter phone number: ").strip()
+
+    # Step 1: Validate data
+    valid, message = validate_data(name, email, phone)
+
+    if not valid:
+        print("\nValidation failed:", message)
+        return
+
+    print("\nValidation successful!")
+
+    # Step 2: Check duplicate records
+    status, existing = check_duplicate(name, email, phone)
+
+    if status == "REDUNDANT":
+        print("\nREDUNDANT DATA DETECTED!")
+        print("This email or phone number already exists.")
+        print("Record was not added.")
+        return
+
+    elif status == "FALSE POSITIVE":
+        print("\nFALSE POSITIVE DETECTED!")
+        print("A similar name exists, but the contact details differ.")
+        print("This record will be treated as a different customer.")
+
+    elif status == "UNIQUE":
+        print("\nUNIQUE DATA VERIFIED!")
+
+    # Step 3: Insert unique record
+    try:
+        cursor.execute("""
+        INSERT INTO customers (name, email, phone)
+        VALUES (?, ?, ?)
+        """, (name, email, phone))
+
+        connection.commit()
+
+        print("\nCustomer added successfully!")
+
+    except sqlite3.IntegrityError:
+        print("\nDuplicate record prevented by database!")
+
+
+# Display all customer records
+def display_customers():
+
+    print("\n===== CUSTOMER DATABASE =====")
+
+    cursor.execute("""
+    SELECT id, name, email, phone
+    FROM customers
+    """)
+
+    records = cursor.fetchall()
+
+    if not records:
+        print("No customer records found.")
+        return
+
+    for record in records:
+        print("\nCustomer ID:", record[0])
+        print("Name:", record[1])
+        print("Email:", record[2])
+        print("Phone:", record[3])
+
+
+# Main menu
+def main():
+
+    while True:
+
+        print("\n==============================")
+        print(" DATA REDUNDANCY REMOVAL SYSTEM")
+        print("==============================")
+
+        print("1. Add Customer Data")
+        print("2. View Customer Data")
+        print("3. Exit")
+
+        choice = input("\nEnter your choice: ")
+
+        if choice == "1":
+            add_customer()
+
+        elif choice == "2":
+            display_customers()
+
+        elif choice == "3":
+            print("\nThank you for using the system!")
+            break
+
+        else:
+            print("\nInvalid choice. Try again.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        connection.close()
 
